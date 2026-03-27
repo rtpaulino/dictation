@@ -1,0 +1,22 @@
+{
+  "name": "@rtpaulino/dictation",
+  "version": "1.0.0",
+  "description": "Push-to-talk dictation daemon with optional LLM post-processing",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "src/cli.js",
+  "bin": {
+    "dictation": "./src/cli.js"
+  },
+  "scripts": {
+    "daemon": "node ./src/cli.js daemon",
+    "start": "node ./src/cli.js start",
+    "stop": "node ./src/cli.js stop",
+    "status": "node ./src/cli.js status",
+    "quit": "node ./src/cli.js quit",
+    "restart": "node ./src/cli.js restart",
+    "mode": "node ./src/cli.js mode",
+    "check": "node --check ./src/cli.js && node --check ./src/lib/daemon.js && node --check ./src/lib/config.js && node --check ./src/lib/llm.js && node --check ./src/lib/modes.js && node --check ./src/lib/processors.js"
+  }
+}
