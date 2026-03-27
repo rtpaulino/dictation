@@ -2,7 +2,46 @@ function joinUrl(baseUrl, pathname) {
   return `${baseUrl.replace(/\/+$/, "")}${pathname}`;
 }
 
-async function requestOpenAiCompatible({ text, mode, config }) {
+function buildWindowContextBlock(windowContext) {
+  if (!windowContext) {
+    return "";
+  }
+
+  const appIdentifier = windowContext.appName || windowContext.appId || windowContext.windowClass || "";
+  const lines = [
+    windowContext.title ? `- window_title: ${windowContext.title}` : "",
+    appIdentifier ? `- app: ${appIdentifier}` : "",
+    windowContext.shellProcess?.name
+      ? `- shell_process: ${windowContext.shellProcess.name}${windowContext.shellProcess.isIdle ? " (idle)" : ""}`
+      : "",
+    windowContext.foregroundProcess?.name
+      ? `- foreground_process: ${windowContext.foregroundProcess.name}`
+      : "",
+  ].filter(Boolean);
+
+  if (!lines.length) {
+    return "";
+  }
+
+  return [
+    "Active window context:",
+    ...lines,
+    "Use this only as weak disambiguation context for likely recognition errors.",
+    "Do not mention the window or invent details the speaker did not say.",
+  ].join("\n");
+}
+
+function buildRewritePrompt({ text, windowContext }) {
+  const contextBlock = buildWindowContextBlock(windowContext);
+
+  if (!contextBlock) {
+    return text;
+  }
+
+  return [contextBlock, "", "Transcript:", text].join("\n");
+}
+
+async function requestOpenAiCompatible({ text, mode, config, windowContext }) {
   const response = await fetch(joinUrl(config.baseUrl, "/chat/completions"), {
     method: "POST",
     headers: {
@@ -14,7 +53,7 @@ async function requestOpenAiCompatible({ text, mode, config }) {
       temperature: 0.1,
       messages: [
         { role: "system", content: mode.systemPrompt },
-        { role: "user", content: text },
+        { role: "user", content: buildRewritePrompt({ text, windowContext }) },
       ],
     }),
     signal: AbortSignal.timeout(config.timeoutMs),
@@ -28,7 +67,7 @@ async function requestOpenAiCompatible({ text, mode, config }) {
   return json.choices?.[0]?.message?.content?.trim() || "";
 }
 
-async function requestOllama({ text, mode, config }) {
+async function requestOllama({ text, mode, config, windowContext }) {
   const response = await fetch(joinUrl(config.baseUrl, "/api/generate"), {
     method: "POST",
     headers: {
@@ -37,7 +76,7 @@ async function requestOllama({ text, mode, config }) {
     body: JSON.stringify({
       model: config.model,
       stream: false,
-      prompt: text,
+      prompt: buildRewritePrompt({ text, windowContext }),
       system: mode.systemPrompt,
       options: {
         temperature: 0.1,
@@ -54,7 +93,7 @@ async function requestOllama({ text, mode, config }) {
   return json.response?.trim() || "";
 }
 
-async function maybeRewriteText({ text, mode, config }) {
+async function maybeRewriteText({ text, mode, config, windowContext }) {
   if (!mode.useLlm) {
     return text;
   }
@@ -73,6 +112,7 @@ async function maybeRewriteText({ text, mode, config }) {
     return requestOpenAiCompatible({
       text,
       mode,
+      windowContext,
       config: {
         ...config.openai,
         timeoutMs: config.timeoutMs,
@@ -84,6 +124,7 @@ async function maybeRewriteText({ text, mode, config }) {
     return requestOllama({
       text,
       mode,
+      windowContext,
       config: {
         ...config.ollama,
         timeoutMs: config.timeoutMs,
@@ -95,5 +136,6 @@ async function maybeRewriteText({ text, mode, config }) {
 }
 
 module.exports = {
+  buildRewritePrompt,
   maybeRewriteText,
 };

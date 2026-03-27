@@ -48,6 +48,7 @@ async function readState() {
       status: "idle",
       lastText: "",
       lastRawText: "",
+      lastWindowContext: null,
       lastError: "",
       startedAt: null,
     };

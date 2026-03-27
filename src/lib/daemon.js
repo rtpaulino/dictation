@@ -4,9 +4,11 @@ const { spawn } = require("node:child_process");
 const path = require("node:path");
 
 const { getConfig } = require("./config");
-const { maybeRewriteText } = require("./llm");
+const { buildRewritePrompt, maybeRewriteText } = require("./llm");
+const { appendDebugLog } = require("./logger");
 const { getMode, listModes } = require("./modes");
 const { notify, playSound, transcribeAudio, typeText } = require("./processors");
+const { getFocusedWindowContext } = require("./window-context");
 
 async function ensureParent(pathname) {
   await fsp.mkdir(path.dirname(pathname), { recursive: true });
@@ -23,6 +25,7 @@ class DictationDaemon {
       status: "idle",
       lastText: "",
       lastRawText: "",
+      lastWindowContext: null,
       lastError: "",
       startedAt: null,
     };
@@ -34,6 +37,7 @@ class DictationDaemon {
       const json = JSON.parse(raw);
       this.state.lastText = json.lastText || "";
       this.state.lastRawText = json.lastRawText || "";
+      this.state.lastWindowContext = json.lastWindowContext || null;
       this.state.lastError = json.lastError || "";
     } catch (_error) {
       // No saved state yet.
@@ -49,6 +53,11 @@ class DictationDaemon {
     await this.loadState();
     await fsp.writeFile(this.config.paths.pid, String(process.pid));
     await this.saveState();
+    await appendDebugLog(this.config, "daemon-start", {
+      pid: process.pid,
+      mode: this.state.mode,
+      logPath: this.config.paths.log,
+    });
 
     process.on("SIGUSR1", () => {
       this.enqueue(() => this.startRecording()).catch(() => {});
@@ -148,6 +157,11 @@ class DictationDaemon {
     this.state.startedAt = new Date(this.recording.startedAt).toISOString();
     this.state.lastError = "";
     await this.saveState();
+    await appendDebugLog(this.config, "recording-start", {
+      mode: this.state.mode,
+      audioPath: this.config.paths.audio,
+      startedAt: this.state.startedAt,
+    });
     await playSound(this.config.sounds.startSound, this.config);
     return this.status();
   }
@@ -171,6 +185,10 @@ class DictationDaemon {
         await fsp.rm(this.config.paths.audio, { force: true });
         this.state.status = "idle";
         await this.saveState();
+        await appendDebugLog(this.config, "recording-discarded", {
+          durationMs,
+          reason: "below minimum duration",
+        });
         return this.status();
       }
 
@@ -189,18 +207,40 @@ class DictationDaemon {
       }
 
       const mode = getMode(this.state.mode);
+      const windowContext = await getFocusedWindowContext(this.config);
+      const rewritePrompt = buildRewritePrompt({
+        text: rawText,
+        windowContext,
+      });
+
+      await appendDebugLog(this.config, "llm-request", {
+        provider: this.config.llm.provider,
+        mode: this.state.mode,
+        rawText,
+        windowContext,
+        systemPrompt: mode.useLlm ? mode.systemPrompt : "",
+        userPrompt: mode.useLlm ? rewritePrompt : rawText,
+      });
+
       const finalText = await maybeRewriteText({
         text: rawText,
         mode,
         config: this.config.llm,
+        windowContext,
       });
 
       const textToType = finalText || rawText;
+      await appendDebugLog(this.config, "dictation-result", {
+        mode: this.state.mode,
+        finalText,
+        textToType,
+      });
       await typeText(textToType, this.config);
 
       this.state.status = "idle";
       this.state.lastRawText = rawText;
       this.state.lastText = textToType;
+      this.state.lastWindowContext = windowContext;
       this.state.lastError = "";
       await this.saveState();
       return this.status();
@@ -208,6 +248,11 @@ class DictationDaemon {
       this.state.status = "idle";
       this.state.lastError = error.message;
       await this.saveState();
+      await appendDebugLog(this.config, "dictation-error", {
+        mode: this.state.mode,
+        error: error.message,
+        stack: error.stack || "",
+      });
       throw error;
     } finally {
       await fsp.rm(this.config.paths.audio, { force: true });
@@ -227,6 +272,9 @@ class DictationDaemon {
     }
 
     await fsp.rm(this.config.paths.pid, { force: true });
+    await appendDebugLog(this.config, "daemon-stop", {
+      pid: process.pid,
+    });
   }
 
   async stopFfmpeg(child) {

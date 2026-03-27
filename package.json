@@ -14,6 +14,8 @@
     "start": "node ./src/cli.js start",
     "stop": "node ./src/cli.js stop",
     "status": "node ./src/cli.js status",
+    "logs": "cat \"$(node -e 'process.stdout.write(require(\"./src/lib/config\").getConfig().paths.log)')\"",
+    "logs:follow": "tail -f \"$(node -e 'process.stdout.write(require(\"./src/lib/config\").getConfig().paths.log)')\"",
     "quit": "node ./src/cli.js quit",
     "restart": "node ./src/cli.js restart",
     "mode": "node ./src/cli.js mode",

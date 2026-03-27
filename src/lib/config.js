@@ -67,6 +67,12 @@ function getConfig() {
       delayMs: numberEnv("DICTATION_TYPE_DELAY_MS", 1),
       enabled: boolEnv("DICTATION_TYPE_ENABLED", true),
     },
+    windowContext: {
+      enabled: boolEnv("DICTATION_WINDOW_CONTEXT_ENABLED", true),
+      i3MsgBin: process.env.DICTATION_I3MSG_BIN || "i3-msg",
+      gdbusBin: process.env.DICTATION_GDBUS_BIN || "gdbus",
+      xdotoolBin: process.env.DICTATION_XDOTOOL_BIN || "xdotool",
+    },
     notify: {
       enabled: boolEnv("DICTATION_NOTIFY_ENABLED", true),
       command: process.env.DICTATION_NOTIFY_BIN || "notify-send",
@@ -87,6 +93,9 @@ function getConfig() {
       )
         .split(/\s+/)
         .filter(Boolean),
+    },
+    logging: {
+      retentionMs: numberEnv("DICTATION_LOG_RETENTION_MS", 6 * 60 * 60 * 1000),
     },
     llm: {
       provider: process.env.DICTATION_LLM_PROVIDER || "ollama",
