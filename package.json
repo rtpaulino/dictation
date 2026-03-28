@@ -19,6 +19,10 @@
     "quit": "node ./src/cli.js quit",
     "restart": "node ./src/cli.js restart",
     "mode": "node ./src/cli.js mode",
-    "check": "node --check ./src/cli.js && node --check ./src/lib/daemon.js && node --check ./src/lib/config.js && node --check ./src/lib/llm.js && node --check ./src/lib/modes.js && node --check ./src/lib/processors.js"
+    "check": "node --check ./src/cli.js && node --check ./src/lib/config.js && node --check ./src/lib/daemon.js && node --check ./src/lib/llm.js && node --check ./src/lib/logger.js && node --check ./src/lib/modes.js && node --check ./src/lib/process-inspection.js && node --check ./src/lib/processors.js && node --check ./src/lib/subprocess.js && node --check ./src/lib/voice-commands.js && node --check ./src/lib/window-context-detectors.js && node --check ./src/lib/window-context-enrichers.js && node --check ./src/lib/window-context.js",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.2"
   }
 }

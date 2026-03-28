@@ -1,5 +1,5 @@
 const fs = require("node:fs/promises");
-const { spawn } = require("node:child_process");
+const { runCommand } = require("./subprocess");
 
 function normalizeTranscript(text) {
   return text
@@ -25,24 +25,6 @@ async function transcribeAudio({ audioPath, config }) {
 
   const json = await response.json();
   return normalizeTranscript(json.text || "");
-}
-
-function runCommand(command, args, options = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      stdio: options.stdio || "ignore",
-    });
-
-    child.on("error", reject);
-    child.on("exit", (code) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-
-      reject(new Error(`${command} exited with code ${code}`));
-    });
-  });
 }
 
 async function typeText(text, config) {
@@ -92,6 +74,7 @@ module.exports = {
   normalizeTranscript,
   notify,
   playSound,
+  runCommand,
   transcribeAudio,
   typeText,
 };

@@ -67,6 +67,9 @@ function getConfig() {
       delayMs: numberEnv("DICTATION_TYPE_DELAY_MS", 1),
       enabled: boolEnv("DICTATION_TYPE_ENABLED", true),
     },
+    commands: {
+      playerctlBin: process.env.DICTATION_PLAYERCTL_BIN || "playerctl",
+    },
     windowContext: {
       enabled: boolEnv("DICTATION_WINDOW_CONTEXT_ENABLED", true),
       i3MsgBin: process.env.DICTATION_I3MSG_BIN || "i3-msg",

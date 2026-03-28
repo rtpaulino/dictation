@@ -8,6 +8,7 @@ const { buildRewritePrompt, maybeRewriteText } = require("./llm");
 const { appendDebugLog } = require("./logger");
 const { getMode, listModes } = require("./modes");
 const { notify, playSound, transcribeAudio, typeText } = require("./processors");
+const { maybeExecuteVoiceCommand } = require("./voice-commands");
 const { getFocusedWindowContext } = require("./window-context");
 
 async function ensureParent(pathname) {
@@ -206,44 +207,28 @@ class DictationDaemon {
         throw new Error("Empty transcription");
       }
 
+      const commandResult = await this.handleVoiceCommand(rawText);
+      if (commandResult?.handled) {
+        return this.finishSuccessfulResult({
+          rawText,
+          textToType: `[command] ${commandResult.id}`,
+          windowContext: null,
+        });
+      }
+
       const mode = getMode(this.state.mode);
       const windowContext = await getFocusedWindowContext(this.config);
-      const rewritePrompt = buildRewritePrompt({
-        text: rawText,
-        windowContext,
-      });
-
-      await appendDebugLog(this.config, "llm-request", {
-        provider: this.config.llm.provider,
-        mode: this.state.mode,
-        rawText,
-        windowContext,
-        systemPrompt: mode.useLlm ? mode.systemPrompt : "",
-        userPrompt: mode.useLlm ? rewritePrompt : rawText,
-      });
-
-      const finalText = await maybeRewriteText({
+      const textToType = await this.rewriteTranscript({
         text: rawText,
         mode,
-        config: this.config.llm,
         windowContext,
       });
-
-      const textToType = finalText || rawText;
-      await appendDebugLog(this.config, "dictation-result", {
-        mode: this.state.mode,
-        finalText,
-        textToType,
-      });
       await typeText(textToType, this.config);
-
-      this.state.status = "idle";
-      this.state.lastRawText = rawText;
-      this.state.lastText = textToType;
-      this.state.lastWindowContext = windowContext;
-      this.state.lastError = "";
-      await this.saveState();
-      return this.status();
+      return this.finishSuccessfulResult({
+        rawText,
+        textToType,
+        windowContext,
+      });
     } catch (error) {
       this.state.status = "idle";
       this.state.lastError = error.message;
@@ -258,6 +243,66 @@ class DictationDaemon {
       await fsp.rm(this.config.paths.audio, { force: true });
       await playSound(this.config.sounds.stopSound, this.config);
     }
+  }
+
+  async handleVoiceCommand(rawText) {
+    const command = await maybeExecuteVoiceCommand({
+      text: rawText,
+      config: this.config,
+    });
+
+    if (!command) {
+      return null;
+    }
+
+    await appendDebugLog(this.config, "voice-command", {
+      rawText,
+      command,
+    });
+
+    return command;
+  }
+
+  async rewriteTranscript({ text, mode, windowContext }) {
+    const rewritePrompt = buildRewritePrompt({
+      text,
+      windowContext,
+    });
+
+    await appendDebugLog(this.config, "llm-request", {
+      provider: this.config.llm.provider,
+      mode: this.state.mode,
+      rawText: text,
+      windowContext,
+      systemPrompt: mode.useLlm ? mode.systemPrompt : "",
+      userPrompt: mode.useLlm ? rewritePrompt : text,
+    });
+
+    const finalText = await maybeRewriteText({
+      text,
+      mode,
+      config: this.config.llm,
+      windowContext,
+    });
+
+    const textToType = finalText || text;
+    await appendDebugLog(this.config, "dictation-result", {
+      mode: this.state.mode,
+      finalText,
+      textToType,
+    });
+
+    return textToType;
+  }
+
+  async finishSuccessfulResult({ rawText, textToType, windowContext }) {
+    this.state.status = "idle";
+    this.state.lastRawText = rawText;
+    this.state.lastText = textToType;
+    this.state.lastWindowContext = windowContext;
+    this.state.lastError = "";
+    await this.saveState();
+    return this.status();
   }
 
   async shutdown() {
