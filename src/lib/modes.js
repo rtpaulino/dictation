@@ -1,4 +1,9 @@
 const MODES = {
+  command: {
+    description: "Treat transcript as a bare command phrase (no 'command:' prefix needed).",
+    useLlm: false,
+    commandMode: true,
+  },
   raw: {
     description: "Type the transcript directly after light cleanup.",
     useLlm: false,

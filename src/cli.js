@@ -148,6 +148,14 @@ async function main() {
   }
 
   if (command === "start") {
+    const modeOverride = process.argv[3];
+    if (modeOverride) {
+      if (!getMode(modeOverride)) {
+        throw new Error(`Unknown mode: ${modeOverride}`);
+      }
+      await fsp.mkdir(path.dirname(config.paths.recordingMode), { recursive: true });
+      await fsp.writeFile(config.paths.recordingMode, modeOverride, "utf8");
+    }
     printJson(await signalDaemon("SIGUSR1"));
     return;
   }

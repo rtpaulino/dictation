@@ -2,19 +2,19 @@ const processors = require("./processors");
 
 const COMMAND_DEFINITIONS = [
   {
-    id: "media-toggle",
-    description: "Toggle media playback",
-    phrases: ["play", "pause", "play pause"],
+    id: "media-start",
+    description: "Start media playback",
+    phrases: ["play"],
     execute: async (config, runCommand) => {
-      await runCommand(config.commands.playerctlBin, ["play-pause"]);
+      await runCommand(config.commands.playerctlBin, ["play"]);
     },
   },
   {
     id: "media-stop",
     description: "Stop media playback",
-    phrases: ["stop"],
+    phrases: ["pause", "stop"],
     execute: async (config, runCommand) => {
-      await runCommand(config.commands.playerctlBin, ["stop"]);
+      await runCommand(config.commands.playerctlBin, ["pause"]);
     },
   },
   {
@@ -32,7 +32,8 @@ function normalizeCommandText(text) {
     .trim()
     .toLowerCase()
     .replace(/[.,!?;:]+/g, " ")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function parseVoiceCommand(text) {
@@ -48,7 +49,7 @@ function parseVoiceCommand(text) {
   }
 
   const definition = COMMAND_DEFINITIONS.find((candidate) =>
-    candidate.phrases.includes(phrase)
+    candidate.phrases.includes(phrase),
   );
 
   return {
@@ -59,8 +60,14 @@ function parseVoiceCommand(text) {
   };
 }
 
-async function executeVoiceCommand(command, config, runCommand = processors.runCommand) {
-  const definition = COMMAND_DEFINITIONS.find((candidate) => candidate.id === command.id);
+async function executeVoiceCommand(
+  command,
+  config,
+  runCommand = processors.runCommand,
+) {
+  const definition = COMMAND_DEFINITIONS.find(
+    (candidate) => candidate.id === command.id,
+  );
   if (!definition) {
     return;
   }
@@ -68,7 +75,11 @@ async function executeVoiceCommand(command, config, runCommand = processors.runC
   await definition.execute(config, runCommand);
 }
 
-async function maybeExecuteVoiceCommand({ text, config, runCommand = processors.runCommand }) {
+async function maybeExecuteVoiceCommand({
+  text,
+  config,
+  runCommand = processors.runCommand,
+}) {
   const command = parseVoiceCommand(text);
   if (!command) {
     return null;
@@ -90,7 +101,53 @@ async function maybeExecuteVoiceCommand({ text, config, runCommand = processors.
   };
 }
 
+function parseCommandPhraseDirect(text) {
+  const phrase = normalizeCommandText(text);
+  if (!phrase) {
+    return null;
+  }
+
+  const definition = COMMAND_DEFINITIONS.find((candidate) =>
+    candidate.phrases.includes(phrase),
+  );
+
+  return {
+    id: definition?.id || "",
+    phrase,
+    description: definition?.description || "",
+    recognized: Boolean(definition),
+  };
+}
+
+async function maybeExecuteCommandMode({
+  text,
+  config,
+  runCommand = processors.runCommand,
+}) {
+  const command = parseCommandPhraseDirect(text);
+  if (!command) {
+    return null;
+  }
+
+  if (!command.recognized) {
+    return {
+      ...command,
+      handled: false,
+    };
+  }
+
+  await executeVoiceCommand(command, config, runCommand);
+
+  return {
+    ...command,
+    handled: true,
+    textToType: "",
+  };
+}
+
 module.exports = {
+  maybeExecuteCommandMode,
   maybeExecuteVoiceCommand,
+  parseCommandPhraseDirect,
   parseVoiceCommand,
 };

@@ -3,12 +3,12 @@ const fsp = require("node:fs/promises");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
 
-const { getConfig } = require("./config");
+const { getConfig, getUserMode } = require("./config");
 const { buildRewritePrompt, maybeRewriteText } = require("./llm");
 const { appendDebugLog } = require("./logger");
 const { getMode, listModes } = require("./modes");
 const { notify, playSound, transcribeAudio, typeText } = require("./processors");
-const { maybeExecuteVoiceCommand } = require("./voice-commands");
+const { maybeExecuteCommandMode, maybeExecuteVoiceCommand } = require("./voice-commands");
 const { getFocusedWindowContext } = require("./window-context");
 
 async function ensureParent(pathname) {
@@ -109,6 +109,12 @@ class DictationDaemon {
       return this.status();
     }
 
+    const recordingMode = await this.readRecordingModeOverride();
+
+    // Reload persistent mode from user config so `mode` changes take effect
+    // without requiring a daemon restart.
+    this.state.mode = getUserMode();
+
     await fsp.rm(this.config.paths.audio, { force: true });
 
     const child = spawn(
@@ -152,6 +158,7 @@ class DictationDaemon {
     this.recording = {
       child,
       startedAt: Date.now(),
+      mode: recordingMode,
     };
 
     this.state.status = "recording";
@@ -159,7 +166,8 @@ class DictationDaemon {
     this.state.lastError = "";
     await this.saveState();
     await appendDebugLog(this.config, "recording-start", {
-      mode: this.state.mode,
+      mode: recordingMode || this.state.mode,
+      recordingModeOverride: recordingMode || null,
       audioPath: this.config.paths.audio,
       startedAt: this.state.startedAt,
     });
@@ -172,7 +180,7 @@ class DictationDaemon {
       return this.status();
     }
 
-    const { child, startedAt } = this.recording;
+    const { child, startedAt, mode: recordingMode } = this.recording;
     this.recording = null;
     this.state.status = "processing";
     this.state.startedAt = null;
@@ -207,6 +215,19 @@ class DictationDaemon {
         throw new Error("Empty transcription");
       }
 
+      const mode = getMode(recordingMode || this.state.mode);
+
+      if (mode.commandMode) {
+        const commandResult = await this.handleCommandMode(rawText);
+        return this.finishSuccessfulResult({
+          rawText,
+          textToType: commandResult.handled
+            ? `[command] ${commandResult.id}`
+            : `[unrecognized command] ${commandResult.phrase}`,
+          windowContext: null,
+        });
+      }
+
       const commandResult = await this.handleVoiceCommand(rawText);
       if (commandResult?.handled) {
         return this.finishSuccessfulResult({
@@ -216,7 +237,6 @@ class DictationDaemon {
         });
       }
 
-      const mode = getMode(this.state.mode);
       const windowContext = await getFocusedWindowContext(this.config);
       const textToType = await this.rewriteTranscript({
         text: rawText,
@@ -243,6 +263,32 @@ class DictationDaemon {
       await fsp.rm(this.config.paths.audio, { force: true });
       await playSound(this.config.sounds.stopSound, this.config);
     }
+  }
+
+  async readRecordingModeOverride() {
+    try {
+      const raw = await fsp.readFile(this.config.paths.recordingMode, "utf8");
+      await fsp.rm(this.config.paths.recordingMode, { force: true });
+      const modeName = raw.trim();
+      return getMode(modeName) ? modeName : null;
+    } catch (_error) {
+      return null;
+    }
+  }
+
+  async handleCommandMode(rawText) {
+    const command = await maybeExecuteCommandMode({
+      text: rawText,
+      config: this.config,
+    });
+
+    await appendDebugLog(this.config, "voice-command", {
+      rawText,
+      command,
+      mode: "command",
+    });
+
+    return command;
   }
 
   async handleVoiceCommand(rawText) {

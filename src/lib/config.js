@@ -11,6 +11,7 @@ const paths = {
   pid: path.join(TMP_DIR, "dictation-ptt-daemon.pid"),
   audio: path.join(TMP_DIR, "dictation-ptt.wav"),
   state: path.join(TMP_DIR, "dictation-ptt-state.json"),
+  recordingMode: path.join(TMP_DIR, "dictation-ptt-recording-mode"),
   log: path.join(TMP_DIR, "dictation-ptt.log"),
   userConfig: USER_CONFIG_PATH,
 };
@@ -117,6 +118,12 @@ function getConfig() {
   };
 }
 
+function getUserMode() {
+  const userConfig = loadUserConfig();
+  return process.env.DICTATION_MODE || userConfig.mode || "raw";
+}
+
 module.exports = {
   getConfig,
+  getUserMode,
 };
